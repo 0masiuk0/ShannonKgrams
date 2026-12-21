@@ -32,8 +32,6 @@ def build_dictionary(filepath, k):
             start += 1
             finish += 1
 
-
-
         #process dictionary
         for n_plet, weights_for_nplet in kgram_k.items():
             kgram_count = sum(weights_for_nplet.values())
