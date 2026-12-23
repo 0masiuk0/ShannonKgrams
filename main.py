@@ -1,70 +1,75 @@
 import re
-from collections import OrderedDict
-from copy import deepcopy
-from random import randint, choices
+from collections import defaultdict, Counter
+from random import choices
 
-
-
-def build_dictionary(filepath, k):
-    with open(filepath) as f:
-        text = ""
-        while new_line := f.readline():
-            text +=  new_line.lower()
-
+def normalize_text(text):
     # 1. Удаляем все пробелы/табы перед и после переноса строки (оставляем только \n)
     text = re.sub(r'[^\S\n]*\n[^\S\n]*', '\n', text)
     # 2. Множественные переносы строки -> один перенос
     text = re.sub(r'\n{2,}', '\n', text)
     # 3. Множественные пробельные символы (пробелы, табы) внутри строк -> один пробел
-    text = re.sub(r'[^\S\n]+', ' ', text)
+    return re.sub(r'[^\S\n]+', ' ', text)
 
-    kgrams = {}
+def build_model(learning_material, k):
+    model = {}
     for k in range(1, k+1):
         start, finish = 0, k
-        kgram_k = {}
-        N = len(text) - 1
-        while finish < N:
-            n_plet = text[start:finish]
-            kgram_k.setdefault(n_plet, {})
-            letter = text[finish]
-            kgram_k[n_plet].setdefault(letter, 0)
-            kgram_k[n_plet][letter] += 1
+        kgram_k = defaultdict(Counter)
+        text_length = len(learning_material)
+
+        while finish < text_length:
+            context = learning_material[start:finish]
+            follower = learning_material[finish]
+            kgram_k[context][follower] += 1
+
             start += 1
             finish += 1
 
-        #process dictionary
-        for n_plet, weights_for_nplet in kgram_k.items():
-            kgram_count = sum(weights_for_nplet.values())
-            kgram_k[n_plet] = OrderedDict([k, v/kgram_count] for k, v in sorted(weights_for_nplet.items(), key=lambda t: t[1], reverse=True))
+        model[k] = kgram_k
 
-        kgrams[k] = kgram_k
+    return model
 
-    return kgrams
+def generate_text(prompt, length, model):
+    if prompt == "":
+        return "{!Пустой промпт!}"
 
-def generate_text(prompt, length, kgrams):
-    kgram_lengths = sorted(kgrams.keys(), reverse=True)
+    kgram_lengths = sorted(model.keys(), reverse=True)
+    prompt_normalized = normalize_text(prompt[max(-len(prompt), -kgram_lengths[0]):])
 
     def find_last_ngram(text):
         for l in kgram_lengths:
-            if len(text) >= l and text[-l:] in kgrams[l]:
+            if len(text) >= l and text[-l:] in model[l]:
                 return text[-l:], l
         else:
-            raise ValueError('Недостаочно данных для обучения')
+            raise ValueError()
 
-    for _ in range(length):
-        last_ngram, l = find_last_ngram(prompt)
+    try:
+        for _ in range(length):
+            last_ngram, l = find_last_ngram(prompt_normalized)
 
-        s = 0
-        new_letter = choices(list(kgrams[l][last_ngram].keys()), list(kgrams[l][last_ngram].values()), k=1)[0]
-        prompt += new_letter
+            s = 0
+            new_letter = choices(list(model[l][last_ngram].keys()), list(model[l][last_ngram].values()), k=1)[0]
+            prompt_normalized += new_letter
+    except ValueError:
+        prompt_normalized += "{!Недостаточно обучающих данных для продолжения, не могу продолжить!}"
 
-    return prompt
+    return prompt + prompt_normalized[len(prompt):]
 
 if "__main__" == __name__:
     filename =  'ГУСТАВ ГАСФОРД - старики.txt'
-    kgrams = build_dictionary(filename, 7)
 
-    startr = 'станислав'
-    result = generate_text(startr, 150, kgrams)
+    with open(filename) as f:
+        text = ""
+        while new_line := f.readline():
+            text +=  new_line
+
+    kgrams = build_model(text, 7)
+
+
+    #=======================промпт сюда=======================
+    startr = 'пуля'
+    #========================================================
+
+    result = generate_text(startr, 300, kgrams)
     print(result)
 
