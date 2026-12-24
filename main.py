@@ -5,29 +5,42 @@ from random import choices
 
 
 def normalize_text(text):
-    # 1. Удаляем все пробелы/табы перед и после переноса строки (оставляем только \n)
+    """
+    Collapse consecutive whitespace characters.
+
+    Preserve single newlines and remove surrounding
+    horizontal whitespace.
+
+    Preserve capitalization and punctuation.
+    """
     text = re.sub(r'[^\S\n]*\n[^\S\n]*', '\n', text)
-    # 2. Множественные переносы строки -> один перенос
     text = re.sub(r'\n{2,}', '\n', text)
-    # 3. Множественные пробельные символы (пробелы, табы) внутри строк -> один пробел
     return re.sub(r'[^\S\n]+', ' ', text)
 
-def build_model(learning_material, context_len):
+
+def build_model(training_material, max_context_len):
+    def compile_distribution(follower_counts):
+        followers = tuple(follower_counts)
+        cumulative_weights = tuple(accumulate(follower_counts.values()))
+
+        return followers, cumulative_weights
+
     model = {}
-    for context_len in range(1, context_len + 1):
+    text_len = len(training_material)
+    for context_len in range(1, max_context_len + 1):
+        model_order_l = defaultdict(Counter)
 
-        kgram_k = defaultdict(Counter)
-        text_len = len(learning_material)
+        for follower_index in range(context_len, text_len):
+            context = training_material[follower_index - context_len: follower_index]
+            follower = training_material[follower_index]
+            model_order_l[context][follower] += 1
 
-        for follower_symbol in range(context_len, text_len):
-            context = learning_material[follower_symbol - context_len : follower_symbol]
-            follower = learning_material[follower_symbol]
-            kgram_k[context][follower] += 1
-
-        model[context_len] = {kgram: (tuple(followers_distr), tuple(accumulate(followers_distr.values())))
-                              for kgram, followers_distr in kgram_k.items()}  #defaultdict to dict, model freeze, compliation of accumulated weights
+        # defaultdict to dict, model freeze, compliation of accumulated weights
+        model[context_len] = {context: compile_distribution(follower_counts) for context, follower_counts in
+                              model_order_l.items()}
 
     return model
+
 
 def generate_text(prompt, length, model):
     if not prompt:
@@ -39,43 +52,39 @@ def generate_text(prompt, length, model):
     if not model:
         raise ValueError("Model cannot be empty")
 
-    kgram_lengths = sorted(model.keys(), reverse=True)
-    prompt_normalized = normalize_text(prompt[-kgram_lengths[0]:])
-    initial_length = len(prompt_normalized)
+    context_lengths = sorted(model.keys(), reverse=True)
+    starter_and_generation = normalize_text(prompt)[-context_lengths[0]:]
+    initial_length = len(starter_and_generation)
 
-    def get_new_letter_prob_distribution(text):
+    def find_distribution(text):
         """Returns probablities as tuple (followers tuple, tuple of accumulated weights for followers)"""
-        nonlocal model
-        for context_length in kgram_lengths:
-            if len(text) >= context_length and text[-context_length:] in model[context_length]:
-                return model[context_length][text[-context_length:]]
-        else:
-            raise ValueError("Недостаточно обучающих данных для продолжения, не могу продолжить")
+        for context_length in range(min(len(text), context_lengths[0]), 0, -1):
+            context = text[-context_length:]
+            if distribution := model[context_length].get(context):
+                return distribution[0], distribution[1]
 
+        raise ValueError("Недостаточно обучающих данных для продолжения, не могу продолжить")
 
     for _ in range(length):
-        follower_probabilities = get_new_letter_prob_distribution(prompt_normalized)
-        new_letter = choices(follower_probabilities[0], cum_weights=follower_probabilities[1], k=1)[0]
-        prompt_normalized += new_letter
+        followers, follower_cumulative_weights = find_distribution(starter_and_generation)
+        new_letter = choices(followers, cum_weights=follower_cumulative_weights, k=1)[0]
+        starter_and_generation += new_letter
 
-    return prompt + prompt_normalized[initial_length:]
+    return prompt + starter_and_generation[initial_length:]
+
 
 if "__main__" == __name__:
-    filename =  'ГУСТАВ ГАСФОРД - старики.txt'
+    filename = 'ГУСТАВ ГАСФОРД - старики.txt'
 
-    with open(filename) as f:
-        text = ""
-        while new_line := f.readline():
-            text +=  new_line
+    with open(filename) as file:
+        text = file.read()
 
     text = normalize_text(text)
     kgrams = build_model(text, 7)
 
-
-    #=======================промпт сюда=======================
+    # =======================промпт сюда=======================
     startr = 'пуля'
-    #========================================================
+    # ========================================================
 
     result = generate_text(startr, 300, kgrams)
     print(result)
-
