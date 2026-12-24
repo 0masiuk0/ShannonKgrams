@@ -25,6 +25,9 @@ def build_model(training_material, max_context_len):
 
         return followers, cumulative_weights
 
+    if max_context_len < 1:
+        raise ValueError("Max context length shall be positive")
+
     model = {}
     text_len = len(training_material)
     for context_len in range(1, max_context_len + 1):
@@ -40,6 +43,10 @@ def build_model(training_material, max_context_len):
                               model_order_l.items()}
 
     return model
+
+
+class NotEnoughTrainingError(Exception):
+    pass
 
 
 def generate_text(prompt, length, model):
@@ -63,12 +70,15 @@ def generate_text(prompt, length, model):
             if distribution := model[context_length].get(context):
                 return distribution[0], distribution[1]
 
-        raise ValueError("Недостаточно обучающих данных для продолжения, не могу продолжить")
+        raise NotEnoughTrainingError()
 
-    for _ in range(length):
-        followers, follower_cumulative_weights = find_distribution(starter_and_generation)
-        new_letter = choices(followers, cum_weights=follower_cumulative_weights, k=1)[0]
-        starter_and_generation += new_letter
+    try:
+        for _ in range(length):
+            followers, follower_cumulative_weights = find_distribution(starter_and_generation)
+            new_letter = choices(followers, cum_weights=follower_cumulative_weights, k=1)[0]
+            starter_and_generation += new_letter
+    except NotEnoughTrainingError:
+        return "Недостаточно учебных данных чтобы найти продолжение после:\n"+prompt + starter_and_generation[initial_length:]
 
     return prompt + starter_and_generation[initial_length:]
 
